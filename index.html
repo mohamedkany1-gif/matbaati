@@ -152,6 +152,8 @@ const IC = {
   back:'<path d="M9 5l7 7-7 7"/>'
 };
 const svg = n => `<svg viewBox="0 0 24 24">${IC[n]}</svg>`;
+const newest = a => a.slice().sort((x, y) => String((y && y.created_at) || '').localeCompare(String((x && x.created_at) || '')));
+let SR = false;
 
 let GREET_T0 = 0, NODATA = false, BOOTOK = false, MUT = 0, BM = null, READY = false, sb = null, S = {items:[], customers:[], places:[], ledger:[]}, Q = '';
 
@@ -316,7 +318,7 @@ const balHTML = b => b > 0 ? `<span class="m">مدين ${fmt(b)}</span>` : b < 0
 
 /* ---------- views ---------- */
 function head(title, sub, opts = {}) {
-  return `<div class="top">${opts.back ? `<button class="ib" data-act="back">${svg('back')}</button>` : '<div class="lg">م</div>'}<div class="ti">${esc(title)}${sub ? `<span class="sub">${esc(sub)}</span>` : ''}</div>${opts.gear === false ? '' : `<button class="ib" data-act="settings">${svg('gear')}</button>`}</div>`;
+  return `<div class="top">${opts.back ? `<button class="ib" data-act="back">${svg('back')}</button>` : '<div class="lg">م</div>'}<div class="ti">${esc(title)}${sub ? `<span class="sub">${esc(sub)}</span>` : ''}</div>${opts.search ? `<button class="ib" data-act="srch">${svg('search')}</button>` : ''}${opts.gear === false ? '' : `<button class="ib" data-act="settings">${svg('gear')}</button>`}</div>`;
 }
 function nav(v) {
   const L = [['home', 'الرئيسية', 'home'], ['items', 'الأصناف', 'items'], ['customers', 'العملاء', 'user'], ['accounts', 'الحسابات', 'wallet']];
@@ -350,25 +352,25 @@ function pageHome() {
 }
 function listItems() {
   const q = Q.trim().toLowerCase();
-  const a = S.items.filter(i => !q || (i.name + ' ' + (i.details || '')).toLowerCase().includes(q));
+  const a = newest(S.items.filter(i => !q || (i.name + ' ' + (i.details || '')).toLowerCase().includes(q)));
   return a.length ? a.map(i => `<button class="row" data-act="edit-item" data-id="${i.id}"><span class="n">${esc(i.name)}${i.details ? `<span class="d">${esc(i.details)}</span>` : ''}</span><span class="c">${fmt(i.price)} ج</span></button>`).join('') : '<div class="empty">مفيش أصناف. اضغط + عشان تضيف.</div>';
 }
 function pageItems() { return head('الأصناف', `${S.items.length} صنف`) + searchBox('ابحث عن صنف') + '<div id="list">' + listItems() + '</div>' + `<button class="fab" data-act="add-item">${svg('plus')}</button>` + nav('items'); }
 function listCustomers() {
   const q = Q.trim().toLowerCase();
-  const a = S.customers.filter(c => !q || (c.name + ' ' + (c.phone || '') + ' ' + (c.address || '')).toLowerCase().includes(q));
+  const a = newest(S.customers.filter(c => !q || (c.name + ' ' + (c.phone || '') + ' ' + (c.address || '')).toLowerCase().includes(q)));
   return a.length ? a.map(c => `<button class="row" data-go="c/${c.id}"><span class="n">${esc(c.name)}<span class="d">${esc(c.phone || '')}${c.address ? ' · ' + esc(c.address) : ''}</span></span>${balHTML(balance(c.id))}</button>`).join('') : '<div class="empty">مفيش عملاء. اضغط + عشان تضيف.</div>';
 }
 function pageCustomers() { return head('العملاء', `${S.customers.length} عميل`) + searchBox('ابحث بالاسم أو الرقم') + '<div id="list">' + listCustomers() + '</div>' + `<button class="fab" data-act="add-customer">${svg('plus')}</button>` + nav('customers'); }
 function listPlaces() {
   const q = Q.trim().toLowerCase();
-  const a = S.places.filter(p => !q || (p.name + ' ' + (p.service || '') + ' ' + (p.address || '')).toLowerCase().includes(q));
+  const a = newest(S.places.filter(p => !q || (p.name + ' ' + (p.service || '') + ' ' + (p.address || '')).toLowerCase().includes(q)));
   return a.length ? a.map(p => `<button class="row" data-act="edit-place" data-id="${p.id}"><span class="n">${esc(p.name)}<span class="d">${esc(p.service || '')}${p.address ? ' · ' + esc(p.address) : ''}</span></span><span class="z">${esc(p.phone || '')}</span></button>`).join('') : '<div class="empty">مفيش أماكن صيانة. اضغط + عشان تضيف.</div>';
 }
 function pagePlaces() { return head('أماكن الصيانة', `${S.places.length} مكان`) + searchBox('ابحث عن مكان') + '<div id="list">' + listPlaces() + '</div>' + `<button class="fab" data-act="add-place">${svg('plus')}</button>` + nav('places'); }
 function listAccounts() {
   const q = Q.trim().toLowerCase();
-  const a = S.customers.map(c => ({c, b: balance(c.id)})).filter(x => !q || x.c.name.toLowerCase().includes(q)).sort((x, y) => y.b - x.b);
+  const a = S.customers.map(c => ({c, b: balance(c.id)})).filter(x => !q || x.c.name.toLowerCase().includes(q)).sort((x, y) => String(y.c.created_at || '').localeCompare(String(x.c.created_at || '')));
   return a.length ? a.map(x => `<button class="row" data-go="c/${x.c.id}"><span class="n">${esc(x.c.name)}</span>${balHTML(x.b)}</button>`).join('') : '<div class="empty">مفيش عملاء لسه.</div>';
 }
 function pageAccounts() {
@@ -461,32 +463,39 @@ const wrem = es => es.reduce((a, e) => a + wsign(e) * Number(e.amount || 0), 0);
 const remHTML = v => `<b style="color:${v < 0 ? '#c0262d' : '#16845b'}">${v < 0 ? '-' : ''}${fmt(Math.abs(v))} ج</b>`;
 function pageWallet(k, key) {
   if (!WK[k]) { location.hash = '#/home'; return ''; }
+  const q = Q.trim().toLowerCase();
+  const srch = `<div class="sr" id="srw" style="display:${SR ? 'flex' : 'none'}"><input id="q" placeholder="ابحث بالاسم أو المبلغ" value="${esc(Q)}" autocomplete="off"></div>`;
   const all = (S.wallet || []).filter(e => e.kind === k);
   if (key) {
     const nm = decodeURIComponent(key);
-    const es = all.filter(e => nk(e.name) === nm).sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)));
-    const dep = es.filter(e => e.op !== 'withdraw').reduce((a, e) => a + Number(e.amount || 0), 0), wd = es.filter(e => e.op === 'withdraw').reduce((a, e) => a + Number(e.amount || 0), 0), rem = dep - wd;
-    return head(es.length ? es[0].name : nm, WK[k], {back: true, gear: false}) +
+    const mine = all.filter(e => nk(e.name) === nm).sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)));
+    const title = mine.length ? mine[0].name : nm;
+    const es = mine.filter(e => !q || (e.name + ' ' + (e.op === 'withdraw' ? 'سحب' : 'إيداع') + ' ' + e.amount + ' ' + String(e.created_at || '').slice(0, 10)).toLowerCase().includes(q));
+    const dep = mine.filter(e => e.op !== 'withdraw').reduce((a, e) => a + Number(e.amount || 0), 0), wd = mine.filter(e => e.op === 'withdraw').reduce((a, e) => a + Number(e.amount || 0), 0), rem = dep - wd;
+    return head(title, WK[k], {back: true, gear: false, search: true}) + srch +
       `<div class="bal" style="background:linear-gradient(135deg,#0e7c86,#16a5a0)"><small>المتبقي</small><b>${rem < 0 ? '-' : ''}${fmt(Math.abs(rem))} ج</b><div style="display:flex;justify-content:space-between;margin-top:10px;font-size:13px"><span>إيداع: ${fmt(dep)}</span><span>سحب: ${fmt(wd)}</span></div></div>` +
-      (es.length ? es.map(e => `<button class="row" data-act="edit-w" data-id="${e.id}"><span class="n">${e.op === 'withdraw' ? 'سحب' : 'إيداع'}<span class="d">${esc(String(e.created_at || '').slice(0, 10))}</span></span><span class="c" style="color:${e.op === 'withdraw' ? '#c0262d' : '#16845b'}">${e.op === 'withdraw' ? '-' : '+'}${fmt(e.amount)}</span></button>`).join('') : '<div class="empty">مفيش عمليات.</div>') +
-      `<button class="fab" data-act="add-w" data-name="${esc(es.length ? es[0].name : nm)}">${svg('plus')}</button>` + nav('home');
+      '<div id="list">' + (es.length ? es.map(e => `<button class="row" data-act="edit-w" data-id="${e.id}"><span class="n">${e.op === 'withdraw' ? 'سحب' : 'إيداع'}<span class="d">${esc(String(e.created_at || '').slice(0, 10))}</span></span><span class="c" style="color:${e.op === 'withdraw' ? '#c0262d' : '#16845b'}">${e.op === 'withdraw' ? '-' : '+'}${fmt(e.amount)}</span></button>`).join('') : `<div class="empty">${q ? 'مفيش نتائج للبحث.' : 'مفيش عمليات لسه. اضغط + عشان تضيف.'}</div>`) + '</div>' +
+      `<button class="fab" data-act="add-w" data-name="${esc(title)}">${svg('plus')}</button>` + nav('home');
   }
   const g = {}; all.forEach(e => { (g[nk(e.name)] = g[nk(e.name)] || []).push(e); });
-  const ps = Object.keys(g).map(n => ({n, name: g[n].slice().sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)))[0].name, rem: wrem(g[n]), cnt: g[n].length})).sort((x, y) => x.name.localeCompare(y.name, 'ar'));
+  const ps = Object.keys(g).map(n => ({n, name: g[n].slice().sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)))[0].name, rem: wrem(g[n]), cnt: g[n].length, t: g[n].reduce((a, e) => String(e.created_at) > a ? String(e.created_at) : a, '')})).filter(p => !q || p.name.toLowerCase().includes(q)).sort((x, y) => String(y.t).localeCompare(String(x.t)));
   const tot = wrem(all);
-  return head(WK[k], `${ps.length} عميل`, {back: true, gear: false}) +
+  return head(WK[k], `${Object.keys(g).length} عميل`, {back: true, gear: false, search: true}) + srch +
     `<div class="bal" style="background:linear-gradient(135deg,#0e7c86,#16a5a0)"><small>إجمالي المتبقي</small><b>${tot < 0 ? '-' : ''}${fmt(Math.abs(tot))} ج</b></div>` +
-    (ps.length ? ps.map(p => `<button class="row" data-go="w/${k}/${encodeURIComponent(p.n)}"><span class="n">${esc(p.name)}<span class="d">${p.cnt} عملية</span></span><span class="c">${remHTML(p.rem)}</span></button>`).join('') : '<div class="empty">مفيش حاجة لسه. اضغط + عشان تضيف.</div>') +
+    '<div id="list">' + (ps.length ? ps.map(p => `<button class="row" data-go="w/${k}/${encodeURIComponent(p.n)}"><span class="n">${esc(p.name)}<span class="d">${p.cnt} عملية</span></span><span class="c">${remHTML(p.rem)}</span></button>`).join('') : `<div class="empty">${q ? 'مفيش نتائج للبحث.' : 'مفيش حاجة لسه. اضغط + عشان تضيف.'}</div>`) + '</div>' +
     `<button class="fab" data-act="add-w">${svg('plus')}</button>` + nav('home');
 }
 function walletForm(e, name) {
   const k = e ? e.kind : walletKind(); if (!k) return;
-  const vals = e ? {name: e.name, amount: e.amount, op: e.op || 'deposit'} : {name: name || '', op: 'deposit'};
+  const lastOp = nm => { const l = (S.wallet || []).filter(x => x.kind === k && (!nm || nk(x.name) === nk(nm))).sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)))[0]; return l ? (l.op === 'withdraw' ? 'withdraw' : 'deposit') : 'deposit'; };
+  const vals = e ? {name: e.name, amount: e.amount, op: e.op || 'deposit'} : {name: name || '', op: lastOp(name)};
   form(e ? 'تعديل' : 'إضافة عملية', [{k: 'name', l: 'اسم العميل'}, {k: 'op', l: 'نوع العملية', t: 'sel', o: [['deposit', 'إيداع'], ['withdraw', 'سحب']]}, {k: 'amount', l: 'المبلغ (جنيه)', m: 'decimal'}], vals,
     async o => { const a = num(o.amount); if (a <= 0) throw new Error('المبلغ لازم يكون أكبر من صفر'); const row = {name: needName(o), amount: a, op: o.op === 'withdraw' ? 'withdraw' : 'deposit'};
       try { await (e ? mut('wallet', 'upd', row, e.id) : mut('wallet', 'ins', Object.assign({kind: k}, row))); }
       catch (x) { if (/\bop\b/.test(String(x && x.message)) && /column|schema/i.test(String(x && x.message))) throw new Error('لازم تشغّل خطوة SQL الأول من Supabase'); throw x; } },
     e && (async () => { await mut('wallet', 'del', null, e.id); }));
+  const ni = document.querySelector('#modal input[name=name]'), os = document.querySelector('#modal select[name=op]');
+  if (!e && ni && os) ni.addEventListener('input', () => { os.value = lastOp(ni.value.trim()); });
 }
 function customerForm(c) {
   form(c ? 'تعديل عميل' : 'عميل جديد', [{k: 'name', l: 'اسم العميل'}, {k: 'phone', l: 'رقم التليفون', m: 'tel'}, {k: 'address', l: 'العنوان'}, {k: 'notes', l: 'ملاحظات', t: 'area'}], c || {},
@@ -631,6 +640,7 @@ document.addEventListener('click', async e => {
   if (a === 'close') closeModal();
   else if (a === 'back') { if (history.length > 1) history.back(); else location.hash = '#/customers'; }
   else if (a === 'settings') settings();
+  else if (a === 'srch') { SR = !SR; render(); if (SR) { const i = $('#q'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } } }
   else if (a === 'backup') backup();
   else if (a === 'upd') { const o = el.textContent; el.textContent = 'جاري الفحص...'; el.disabled = true; const r = window.mtCheckUpd ? await window.mtCheckUpd() : 'error'; if (r === 'updating') { el.textContent = 'جاري التحديث...'; } else { el.disabled = false; el.textContent = r === 'latest' ? 'انت على آخر نسخة ✓' : r === 'offline' ? 'مفيش اتصال بالإنترنت' : r === 'error' ? 'تعذر الفحص' : o; setTimeout(() => { if (el.isConnected) el.textContent = o; }, 2500); } }
   else if (a === 'refresh') { const before = JSON.stringify(S); try { await withTmo(loadAll(), 25000); } catch (x) { closeModal(); tell('تعذر التحديث: ' + errMsg(x)); return; } render(); closeModal(); tell(JSON.stringify(S) === before ? 'لا يوجد تحديث، البيانات محدثة' : 'تم تحديث البيانات'); }
@@ -647,8 +657,9 @@ document.addEventListener('click', async e => {
   else if (a === 'add-credit') entryForm(id, 'credit');
   else if (a === 'del-entry') { if (await askC('حذف الحركة دي؟', 'احذف')) { try { await mut('ledger', 'del', null, id); } catch (x) { tell(errMsg(x)); } } }
 });
-document.addEventListener('input', e => { if (e.target.id === 'q') { Q = e.target.value; redrawList(); } });
-window.addEventListener('hashchange', () => { Q = ''; if (READY || DEMO) render(); window.scrollTo(0, 0); });
+document.addEventListener('click', e => { if (!SR) return; if (e.target.closest('.sr') || e.target.closest('[data-act="srch"]')) return; SR = false; render(); });
+document.addEventListener('input', e => { if (e.target.id === 'q') { Q = e.target.value; if ((location.hash || '').startsWith('#/w/')) render(); else redrawList(); } });
+window.addEventListener('hashchange', () => { Q = ''; SR = false; if (READY || DEMO) render(); window.scrollTo(0, 0); });
 
 if ('serviceWorker' in navigator && !DEMO && location.protocol.startsWith('http')) {
   const had = !!navigator.serviceWorker.controller;
